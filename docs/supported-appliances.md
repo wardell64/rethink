@@ -30,12 +30,15 @@ the second one is the model it is sold as.
 | 2REFT1DIC4P_U   | GF-V700BSLC, InstaView Craft Ice French Door Refrigerator    | 🫤 preliminary support                                                                      |
 | 2REFTBDII4P_U   | GF-L500MBL                                                   | 🫤 preliminary support                                                                      |
 | 2REF11EII\_\_M2 | LMXS28626S, 4-Door French Door Refrigerator                  | 🫤 preliminary support                                                                      |
+| 2REF11EICDX_2   | LHFS28XBS, French Door Refrigerator                          | 🫤 setpoints, Ice Plus, Craft Ice, Sabbath, Smart Learner, Smart Grid, filters, doors       |
+| 2REF12EICD\_\_2 | (model name unknown), French Door Refrigerator               | 🫤 preliminary support                                                                      |
 
 ## Washing machines
 
 | ThinQ model                                      | Appliance                                        | Support                      |
 | ------------------------------------------------ | ------------------------------------------------ | ---------------------------- |
 | WTDN3 (ThinQ1)                                   | F2J7HG1W, Washing Machine                        | 👍 mostly working            |
+| F3L2CNV4W_WIFI (ThinQ1)                          | WM3500CW, Front-Load Washing Machine             | 👍 mostly working            |
 | Y_V8_Y\_\_\_W.B32QEUK                            | FSR7A04PG, Front-Loading Washing Machine         | 👍 mostly working            |
 | Y_V8_Y\_\_\_W.B_2QEUK                            | F2WR709S2W, Front-Loading Washing Machine        | 🫤 preliminary support       |
 | F_V7_Y\_\_\_W.B_2QEUK                            | F4WV508S2E, Front-Loading Washing Machine        | 🫤 preliminary support       |
@@ -57,6 +60,7 @@ the second one is the model it is sold as.
 | F3P2CYUBW\_\_                                    | WM3850HVA, Front-Load Washing Machine            | 👍 full local control        |
 | F3L7CYK5W_US_WIFI                                | (model name unknown), Front-Load Washing Machine | 👍 mostly working            |
 | F3P3CYK2\_                                       | WM4200HBA, Front-Load Washing Machine            | 👍 mostly working            |
+| F3M2CYK\_\_                                      | F3M2CYU2B, Front-Load Washing Machine            | 🫤 preliminary support       |
 | F_V\_\_F\_\_\_W.B_1QEUK, F_VA_F\_\_\_W.B\_\_QEUK | FV1413H2B / FV1413H2BA, Washing Machine          | 👍 mostly working            |
 | F_V\_\_F\_\_\_W.B\_\_QEUK                        | CV9011EC4, Smart Washer/Dryer 11 kg              | 🫤 preliminary support       |
 | FAFXU25006                                       | WM5800HVA, Front-Load Washing Machine            | 👍 mostly working, read-only |
@@ -115,6 +119,8 @@ the second one is the model it is sold as.
 | ThinQ model | Appliance                               | Support                                                                    |
 | ----------- | --------------------------------------- | -------------------------------------------------------------------------- |
 | WLREL6323S  | LREL6323S, Electric Range               | 🫤 preliminary read-only oven and cooktop support                          |
+| WLRGL5825F  | LRGL5825F, Gas Range                    | 🫤 preliminary, read-only                                                  |
+| WLSEL6333F  | LSEL6333F, Slide-In Electric Range      | 🫤 monitoring, Bake start/cancel, cook time, Keep Warm, clock sync         |
 | WLSI_633\_  | LSIS6338FE, Slide-In Induction Range    | 👍 mostly working, read-only                                               |
 | WFV474PGV   | (model name unknown), Double Oven/Range | 🫤 preliminary status, timer, cancel, and constrained remote-start support |
 
