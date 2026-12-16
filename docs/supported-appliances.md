@@ -32,6 +32,7 @@ the second one is the model it is sold as.
 | 2REF11EII\_\_M2 | LMXS28626S, 4-Door French Door Refrigerator                  | 🫤 preliminary support                                                                      |
 | 2REF11EICDX_2   | LHFS28XBS, French Door Refrigerator                          | 🫤 setpoints, Ice Plus, Craft Ice, Sabbath, Smart Learner, Smart Grid, filters, doors       |
 | 2REF12EICD\_\_2 | (model name unknown), French Door Refrigerator               | 🫤 preliminary support                                                                      |
+| 2REF11EIIDX_2   | LRFS28XBS, 3-Door French Door Refrigerator                   | 👍 setpoints, Ice Plus, Sabbath, Smart Learner, Smart Grid, water filter, doors             |
 
 ## Washing machines
 
