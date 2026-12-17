@@ -73,6 +73,7 @@ import WLRGL5825F from './devices/WLRGL5825F'
 import D0211 from './devices/D0211'
 import D2201 from './devices/D2201'
 import F3L2CNV4W_WIFI from './devices/F3L2CNV4W_WIFI'
+import F3L2CYV5W_WIFI from './devices/F3L2CYV5W_WIFI'
 import { Device as T1Device } from './thinq1/device'
 import { Device as T2Device } from './thinq2/device'
 import { type Connection } from './homeassistant'
@@ -89,6 +90,7 @@ const t1deviceTypes: Record<string, T1Factory> = {
     WTWN3, // LG F4J7TN1W front-load washer (ThinQ1, QCA4002 module)
     WTWN3H: WTWN3, // LG F4J7VY2WD front-load washer, sibling of the F4J7TN1W above: same QCA4002 module and QC_Modem_1.2.80 firmware
     F3L2CNV4W_WIFI,
+    F3L2CYV5W_WIFI, // LG WM3700HWA front-load washer (ThinQ1)
 }
 
 const t2deviceTypes: Record<string, T2Factory> = {

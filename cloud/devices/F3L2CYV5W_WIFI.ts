@@ -1,0 +1,167 @@
+import HADevice from './base'
+import T1Device from './t1_device'
+import { Device as Thinq1Device } from '../thinq1/device'
+import { type Connection } from '../homeassistant'
+import { allowExtendedType } from '@/util/casting'
+import { Enum } from '@/util/enum'
+import { type Metadata } from '../thinq'
+
+// LG WM3700HWA front-load washer (ThinQ1, deviceType 201).
+//
+// The record layout and every table below come from this model's modelJson. It is the same 24-byte
+// record as F3L2CNV4W_WIFI, but the courses are numbered differently. Read-only for now.
+
+const STATUS_LENGTH = 24
+
+const STATES = Enum.of({
+    Off: 0,
+    Initial: 5,
+    Paused: 6,
+    Reserved: 10,
+    Detecting: 20,
+    Running: 23,
+    Prewash: 24,
+    Rinsing: 30,
+    'Rinse hold': 31,
+    Spinning: 40,
+    Drying: 50,
+    End: 60,
+    'Fresh care': 61,
+})
+
+const COURSES = Enum.of({
+    'Tub Clean': 1,
+    Allergiene: 2,
+    Sanitary: 3,
+    Bedding: 4,
+    'Heavy Duty': 5,
+    Normal: 6,
+    'Bright Whites': 7,
+    'Perm. Press': 8,
+    Delicates: 9,
+    Towels: 10,
+    'Speed Wash': 11,
+    Downloaded: 12,
+})
+
+const ERRORS = Enum.of({
+    OK: 0,
+    'Door lock error (DE2)': 1,
+    'No fill error (IE)': 2,
+    'Not draining error (OE)': 3,
+    'Out of balance error (UE)': 4,
+    'Overfill error (FE)': 5,
+    'Water sensor error (PE)': 6,
+    'Thermistor error (tE)': 7,
+    'Locked motor error (LE)': 8,
+    'CE error': 9,
+    'dHE error': 10,
+    'Power failure error (PF)': 11,
+    'Freeze error (FF)': 12,
+    'dCE error': 13,
+    'AE error': 14,
+    'EEPROM error (EE)': 15,
+    'Suds error (Sud)': 16,
+    'Door open error (DE1)': 17,
+    'Sliding lid open error (LOE)': 18,
+    'PS error': 19,
+})
+
+const SOIL = Enum.of({ Light: 1, 'Light-Normal': 2, Normal: 3, 'Normal-Heavy': 4, Heavy: 5 })
+const SPIN = Enum.of({ 'No Spin': 1, Low: 2, Medium: 3, High: 4, 'Extra High': 5 })
+const TEMPERATURE = Enum.of({ 'Tap Cold': 1, Cold: 2, 'Eco Warm': 3, Warm: [4, 5], Hot: 6, 'Extra Hot': 7 })
+
+// [property, name, icon, record offset, bit mask]
+const OPTIONS: [string, string, string, number, number][] = [
+    ['steam', 'Steam', 'mdi:kettle-steam', 14, 0x04],
+    ['pre_wash', 'Pre Wash', 'mdi:water-outline', 14, 0x08],
+    ['extra_rinse', 'Extra Rinse', 'mdi:water-plus-outline', 14, 0x40],
+    ['fresh_care', 'Fresh Care', 'mdi:air-filter', 15, 0x01],
+    ['cold_wash', 'Cold Wash', 'mdi:snowflake', 15, 0x10],
+    ['remote_start', 'Remote Start', 'mdi:play-circle-outline', 15, 0x80],
+]
+
+function enumSensor(prop: string, name: string, icon: string, options: string[]) {
+    return {
+        platform: 'sensor',
+        device_class: 'enum',
+        icon,
+        unique_id: `$deviceid-${prop}`,
+        state_topic: `$this/${prop}`,
+        name,
+        options,
+    }
+}
+
+function durationSensor(prop: string, name: string) {
+    return {
+        platform: 'sensor',
+        device_class: 'duration',
+        unit_of_measurement: 'min',
+        unique_id: `$deviceid-${prop}`,
+        state_topic: `$this/${prop}`,
+        name,
+    }
+}
+
+export default class Device extends T1Device {
+    constructor(HA: Connection, thinq: Thinq1Device, meta: Metadata) {
+        super(HA, thinq, meta)
+        this.setConfig(
+            allowExtendedType({
+                ...HADevice.config(meta, { name: 'LG Washer' }),
+                components: {
+                    status: enumSensor('status', 'Status', 'mdi:washing-machine', STATES.options),
+                    course: enumSensor('course', 'Cycle', 'mdi:pin-outline', COURSES.options),
+                    soil: enumSensor('soil', 'Soil', 'mdi:water-opacity', SOIL.options),
+                    spin: enumSensor('spin', 'Spin', 'mdi:autorenew', SPIN.options),
+                    temperature: enumSensor('temperature', 'Wash Temperature', 'mdi:thermometer', TEMPERATURE.options),
+                    remaining_time: durationSensor('remaining_time', 'Remaining Time'),
+                    initial_time: durationSensor('initial_time', 'Initial Time'),
+                    error: {
+                        ...enumSensor('error', 'Error', 'mdi:alert-circle-outline', ERRORS.options),
+                        entity_category: 'diagnostic',
+                    },
+                    tub_clean_count: {
+                        platform: 'sensor',
+                        entity_category: 'diagnostic',
+                        icon: 'mdi:counter',
+                        unique_id: '$deviceid-tub_clean_count',
+                        state_topic: '$this/tub_clean_count',
+                        name: 'Cycles Since Tub Clean',
+                    },
+                    ...Object.fromEntries(
+                        OPTIONS.map(([prop, name, icon]) => [
+                            prop,
+                            {
+                                platform: 'binary_sensor',
+                                icon,
+                                unique_id: `$deviceid-${prop}`,
+                                state_topic: `$this/${prop}`,
+                                name,
+                            },
+                        ]),
+                    ),
+                },
+            }),
+        )
+    }
+
+    onStatus(buf: Buffer) {
+        if (buf.length < STATUS_LENGTH) return
+
+        this.publishProperty('status', STATES.map(buf[0]))
+        // Switching off leaves a stray minute behind
+        const off = buf[0] === 0
+        this.publishProperty('remaining_time', off ? 0 : buf[1] * 60 + buf[2])
+        this.publishProperty('initial_time', off ? 0 : buf[3] * 60 + buf[4])
+        // The course and its settings are zero until the dial or a button is touched
+        this.publishProperty('course', COURSES.map(buf[5]))
+        this.publishProperty('error', ERRORS.map(buf[6]))
+        this.publishProperty('soil', SOIL.map(buf[7]))
+        this.publishProperty('spin', SPIN.map(buf[8]))
+        this.publishProperty('temperature', TEMPERATURE.map(buf[9]))
+        this.publishProperty('tub_clean_count', buf[21])
+        for (const [prop, , , offset, mask] of OPTIONS) this.publishProperty(prop, buf[offset] & mask ? 'ON' : 'OFF')
+    }
+}
