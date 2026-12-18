@@ -185,4 +185,12 @@ describe(MODEL_ID, () => {
         dev.setProperty('smart_grid', 'Peak Energy Saver')
         assert.equal(thinq.outbox.length, 0)
     })
+
+    test('energy saving starting and stopping', () => {
+        const { feed, props } = setup()
+        feed('AA2A10EC0209060102020500000000FFFFFF00FFFF010209060102020500000100FFFFFF00FFFF01AABB')
+        assert.equal(props().energy_saving, 'ON')
+        feed('AA2A10EC0209060102020500000100FFFFFF00FFFF010209060102020500000000FFFFFF00FFFF01AABB')
+        assert.equal(props().energy_saving, 'OFF')
+    })
 })

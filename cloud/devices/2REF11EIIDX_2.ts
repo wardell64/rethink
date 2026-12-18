@@ -135,6 +135,13 @@ export default class Device extends AABBDevice {
                         name: 'Smart Grid',
                         options: SMART_GRID.options,
                     },
+                    energy_saving: {
+                        platform: 'binary_sensor',
+                        icon: 'mdi:leaf',
+                        unique_id: '$deviceid-energy_saving',
+                        state_topic: '$this/energy_saving',
+                        name: 'Energy saving running',
+                    },
                     water_filter: {
                         platform: 'binary_sensor',
                         device_class: 'problem',
@@ -195,6 +202,7 @@ export default class Device extends AABBDevice {
         this.publishProperty('sabbath_mode', ON_OFF.map(status.sabbathMode))
         this.publishProperty('smart_learner', ON_OFF.map(status.smartCare))
         this.publishProperty('smart_grid', SMART_GRID.map(status.smartSaving))
+        this.publishProperty('energy_saving', ON_OFF.map(status.smartSavingRun))
 
         const months = status.waterFilter <= WATER_FILTER_MAX ? status.waterFilter : undefined
         this.publishProperty('water_filter_months', months)
