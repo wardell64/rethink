@@ -18,6 +18,15 @@ const COLD_WASH = 'BQEZARkGAAMEAgIAAAAAEAAAAQA7MgAA'
 const NO_SPIN = 'BQA1ADUGAAMBBgIAAAAAAAAAAQA7MgAA'
 const REMOTE_START = 'BQEFAQUGAAMEBgIAAAAAgAAAAQA7MgAA'
 
+// One Speed Wash, paused and resumed along the way
+const WASHING = 'FwAPAA8LAAEFBAEAAAAAAAIAAAU7MgAH'
+const RINSING = 'HgAMAA8LAAAFBAEAAAAAAAIAJBc7MgAH'
+const PAUSED_LOCKED = 'BgAMAA8LAAAFBAEAAAAAAAIAJB47MgAH'
+const PAUSED_UNLOCKED = 'BgAMAA8LAAAFBAEAAAAAAAAAJB47MgAH'
+const SPINNING = 'KAAJAA8LAAAFAAAAAAAAAAIAKB47MgAH'
+const END_LOCKED = 'PAABAAD+AAAAAAAAAAAAAAIAQCg7MwAA'
+const END_UNLOCKED = 'PAABAAD+AAAAAAAAAAAAAAAAQCg7MwAA'
+
 // [course, minutes, soil, spin, temperature, steam, status], one per dial position
 const DIAL: [string, number, string, string, string, string, string][] = [
     ['Bright Whites', 72, 'Normal', 'High', 'Hot', 'OFF', 'BQEMAQwHAAMEBgMAAAAAAAAAAAA7MgAA'],
@@ -35,11 +44,13 @@ const DIAL: [string, number, string, string, string, string, string][] = [
 
 function setup() {
     const ha = new MockHAConnection()
-    const dev = new DUT(ha.asConnection(), new MockThinq1Device(DEVICE_ID, META), META)
-    return (status: string) => {
+    const thinq = new MockThinq1Device(DEVICE_ID, META)
+    const dev = new DUT(ha.asConnection(), thinq, META)
+    const receive = (status: string) => {
         dev.onStatus(Buffer.from(status, 'base64'))
         return ha.devices[DEVICE_ID].properties
     }
+    return Object.assign(receive, { dev, thinq })
 }
 
 describe(MODEL_ID, () => {
@@ -101,5 +112,86 @@ describe(MODEL_ID, () => {
         assert.equal(receive(NO_SPIN).spin, 'No Spin')
         assert.equal(receive(REMOTE_START).remote_start, 'ON')
         assert.equal(receive(NORMAL).remote_start, 'OFF')
+    })
+
+    test('a whole wash', () => {
+        const receive = setup()
+        const expected: [string, string, number, string][] = [
+            [WASHING, 'Running', 15, 'OFF'],
+            [RINSING, 'Rinsing', 12, 'OFF'],
+            [PAUSED_LOCKED, 'Paused', 12, 'OFF'],
+            [PAUSED_UNLOCKED, 'Paused', 12, 'ON'],
+            [SPINNING, 'Spinning', 9, 'OFF'],
+            [END_LOCKED, 'End', 0, 'OFF'],
+            [END_UNLOCKED, 'End', 0, 'ON'],
+        ]
+        for (const [status, state, minutes, unlocked] of expected) {
+            const props = receive(status)
+            assert.equal(props.status, state)
+            assert.equal(props.remaining_time, minutes)
+            assert.equal(props.door_lock, unlocked)
+        }
+        assert.equal(receive(END_UNLOCKED).tub_clean_count, 51)
+    })
+
+    test('start needs Remote Start, and sends what is on the panel', () => {
+        const receive = setup()
+        const start = () => {
+            receive.thinq.resetRecorder()
+            receive.dev.setProperty('start', 'PRESS')
+            return receive.thinq.sent
+        }
+        assert.deepEqual(start(), [])
+        assert.equal(receive(NORMAL).start_available, 'offline')
+        assert.deepEqual(start(), [])
+
+        assert.equal(receive(REMOTE_START).start_available, 'online')
+        const [sent] = start() as { Cmd: string; CmdOpt: string; Value: string; Data: string }[]
+        assert.deepEqual([sent.Cmd, sent.CmdOpt, sent.Value], ['Control', 'Operation', 'Start'])
+        assert.deepEqual(
+            [...Buffer.from(sent.Data, 'base64')],
+            [6, 3, 4, 6, 0, 0, 0, 0, 0, 0x20, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        )
+
+        for (const status of [WASHING, PAUSED_UNLOCKED, END_UNLOCKED, OFF]) {
+            assert.equal(receive(status).start_available, 'offline')
+            assert.deepEqual(start(), [])
+        }
+    })
+
+    test('pause is only sent during a wash', () => {
+        const receive = setup()
+        receive.thinq.resetRecorder()
+        for (const status of [NORMAL, PAUSED_LOCKED, END_LOCKED, OFF]) {
+            assert.equal(receive(status).pause_available, 'offline')
+            receive.dev.setProperty('pause', 'PRESS')
+        }
+        assert.deepEqual(receive.thinq.sent, [])
+
+        assert.equal(receive(WASHING).pause_available, 'online')
+        receive.dev.setProperty('pause', 'PRESS')
+        assert.deepEqual(receive.thinq.sent, [
+            { Cmd: 'Control', CmdOpt: 'Operation', Value: 'Stop', Format: 'B64', Data: '' },
+        ])
+    })
+
+    test('energy used, from the report at the end of a wash', () => {
+        const receive = setup()
+        receive.thinq.emit('diagmon', 'WasherMonitoring', {
+            lgedmRoot: { tubInfo: { event: 2, count: 51, maxCount: 30 } },
+        })
+        receive.thinq.emit('diagmon', 'WasherMonitoring', {
+            lgedmRoot: {
+                energyMonInfo: {
+                    event: 2,
+                    course: 11,
+                    power: 64,
+                    option: 'FwAPAA8LAAEFBAEAAAAAAAAAAgU7MgAH',
+                    dlCourse: 59,
+                    useDate: '20261218 02:58:18',
+                },
+            },
+        })
+        assert.equal(receive(END_UNLOCKED).last_cycle_energy, 64)
     })
 })

@@ -9,7 +9,8 @@ import { type Metadata } from '../thinq'
 // LG WM3700HWA front-load washer (ThinQ1, deviceType 201).
 //
 // The record layout and every table below come from this model's modelJson. It is the same 24-byte
-// record as F3L2CNV4W_WIFI, but the courses are numbered differently. Read-only for now.
+// record as F3L2CNV4W_WIFI, but the courses are numbered differently. The door lock bit isn't in the
+// modelJson; it was found by watching a wash being started, paused, resumed and finished.
 
 const STATUS_LENGTH = 24
 
@@ -29,6 +30,12 @@ const STATES = Enum.of({
     'Fresh care': 61,
 })
 
+const STATE_OFF = 0
+const STATE_INITIAL = 5
+const STATE_PAUSED = 6
+const STATE_END = 60
+const IDLE_STATES = new Set([STATE_OFF, STATE_INITIAL, STATE_PAUSED, STATE_END])
+
 const COURSES = Enum.of({
     'Tub Clean': 1,
     Allergiene: 2,
@@ -43,6 +50,22 @@ const COURSES = Enum.of({
     'Speed Wash': 11,
     Downloaded: 12,
 })
+
+// The start command wants a second course number as well. The modelJson pairs them up; the downloaded
+// course has no pairing, so it can't be started remotely.
+const OP_COURSES: Record<number, number> = {
+    1: 13,
+    2: 3,
+    3: 2,
+    4: 4,
+    5: 7,
+    6: 6,
+    7: 8,
+    8: 5,
+    9: 10,
+    10: 14,
+    11: 12,
+}
 
 const ERRORS = Enum.of({
     OK: 0,
@@ -81,6 +104,14 @@ const OPTIONS: [string, string, string, number, number][] = [
     ['remote_start', 'Remote Start', 'mdi:play-circle-outline', 15, 0x80],
 ]
 
+const REMOTE_START_MASK = 0x80
+const DOOR_LOCKED_MASK = 0x02
+const EXTRA_RINSE_COUNT_MASK = 0xf0
+const START_INITIAL_BIT = 0x20 // the washer ignores a start without it
+const START_LENGTH = 21
+
+type DiagmonReport = { lgedmRoot?: { energyMonInfo?: { power?: number } } } | undefined
+
 function enumSensor(prop: string, name: string, icon: string, options: string[]) {
     return {
         platform: 'sensor',
@@ -90,6 +121,22 @@ function enumSensor(prop: string, name: string, icon: string, options: string[])
         state_topic: `$this/${prop}`,
         name,
         options,
+    }
+}
+
+function button(prop: string, name: string, icon: string) {
+    return {
+        platform: 'button',
+        icon,
+        unique_id: `$deviceid-${prop}`,
+        command_topic: `$this/${prop}/set`,
+        availability: [
+            { topic: '$this/availability' },
+            { topic: '$rethink/availability' },
+            { topic: `$this/${prop}_available` },
+        ],
+        availability_mode: 'all',
+        name,
     }
 }
 
@@ -105,6 +152,8 @@ function durationSensor(prop: string, name: string) {
 }
 
 export default class Device extends T1Device {
+    status: Buffer | undefined
+
     constructor(HA: Connection, thinq: Thinq1Device, meta: Metadata) {
         super(HA, thinq, meta)
         this.setConfig(
@@ -130,6 +179,23 @@ export default class Device extends T1Device {
                         state_topic: '$this/tub_clean_count',
                         name: 'Cycles Since Tub Clean',
                     },
+                    last_cycle_energy: {
+                        platform: 'sensor',
+                        device_class: 'energy',
+                        unit_of_measurement: 'Wh',
+                        unique_id: '$deviceid-last_cycle_energy',
+                        state_topic: '$this/last_cycle_energy',
+                        name: 'Last Cycle Energy',
+                    },
+                    door_lock: {
+                        platform: 'binary_sensor',
+                        device_class: 'lock', // ON means unlocked
+                        unique_id: '$deviceid-door_lock',
+                        state_topic: '$this/door_lock',
+                        name: 'Door Lock',
+                    },
+                    start: button('start', 'Start', 'mdi:play'),
+                    pause: button('pause', 'Pause', 'mdi:pause'),
                     ...Object.fromEntries(
                         OPTIONS.map(([prop, name, icon]) => [
                             prop,
@@ -145,14 +211,25 @@ export default class Device extends T1Device {
                 },
             }),
         )
+        // Sent over HTTP when a wash ends
+        thinq.on('diagmon', (type: string, data: unknown) => {
+            const power = (data as DiagmonReport)?.lgedmRoot?.energyMonInfo?.power
+            if (type === 'WasherMonitoring' && power !== undefined) this.publishProperty('last_cycle_energy', power)
+        })
+
+        // Don't let a retained 'online' enable the buttons before the first status arrives
+        this.publishProperty('start_available', 'offline')
+        this.publishProperty('pause_available', 'offline')
     }
 
     onStatus(buf: Buffer) {
         if (buf.length < STATUS_LENGTH) return
 
         this.publishProperty('status', STATES.map(buf[0]))
-        // Switching off leaves a stray minute behind
-        const off = buf[0] === 0
+        this.status = Buffer.from(buf)
+
+        // A stray minute is left behind at the end of a wash, and when switched off
+        const off = buf[0] === STATE_OFF || buf[0] === STATE_END
         this.publishProperty('remaining_time', off ? 0 : buf[1] * 60 + buf[2])
         this.publishProperty('initial_time', off ? 0 : buf[3] * 60 + buf[4])
         // The course and its settings are zero until the dial or a button is touched
@@ -163,5 +240,47 @@ export default class Device extends T1Device {
         this.publishProperty('temperature', TEMPERATURE.map(buf[9]))
         this.publishProperty('tub_clean_count', buf[21])
         for (const [prop, , , offset, mask] of OPTIONS) this.publishProperty(prop, buf[offset] & mask ? 'ON' : 'OFF')
+        this.publishProperty('door_lock', buf[16] & DOOR_LOCKED_MASK ? 'OFF' : 'ON')
+        this.publishProperty('start_available', this.encodeStart() ? 'online' : 'offline')
+        this.publishProperty('pause_available', this.canPause() ? 'online' : 'offline')
+    }
+
+    setProperty(prop: string, mqttValue: string) {
+        if (prop === 'start') {
+            const data = this.encodeStart()
+            if (data)
+                this.sendCommand({
+                    CmdOpt: 'Operation',
+                    Value: 'Start',
+                    Format: 'B64',
+                    Data: data.toString('base64'),
+                })
+        } else if (prop === 'pause' && this.canPause()) {
+            this.sendCommand({ CmdOpt: 'Operation', Value: 'Stop', Format: 'B64', Data: '' })
+        }
+    }
+
+    canPause() {
+        return this.status !== undefined && !IDLE_STATES.has(this.status[0])
+    }
+
+    // Starts what is set on the panel. Like the LG app, only when Remote Start has been turned on there.
+    encodeStart() {
+        const status = this.status
+        if (!status || status[0] !== STATE_INITIAL || !(status[15] & REMOTE_START_MASK)) return
+        const opCourse = OP_COURSES[status[5]]
+        if (opCourse === undefined) return
+
+        const data = Buffer.alloc(START_LENGTH)
+        data[0] = status[5] // course
+        data[1] = status[7] // soil
+        data[2] = status[8] // spin
+        data[3] = status[9] // temperature
+        data[4] = status[10] & EXTRA_RINSE_COUNT_MASK
+        data[7] = status[14]
+        data[8] = status[15] & ~REMOTE_START_MASK
+        data[9] = START_INITIAL_BIT
+        data[10] = opCourse
+        return data
     }
 }
