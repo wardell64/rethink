@@ -26,6 +26,9 @@ const PAUSED_UNLOCKED = 'BgAMAA8LAAAFBAEAAAAAAAAAJB47MgAH'
 const SPINNING = 'KAAJAA8LAAAFAAAAAAAAAAIAKB47MgAH'
 const END_LOCKED = 'PAABAAD+AAAAAAAAAAAAAAIAQCg7MwAA'
 const END_UNLOCKED = 'PAABAAD+AAAAAAAAAAAAAAAAQCg7MwAA'
+// Tub Clean, started and then paused from Home Assistant
+const PAUSED_REMOTE_START = 'BgEaAR0BAAADAAIAAAAEgAIABRc7MwAB'
+const TUB_CLEAN_START = 'AQADAAAAAAQAIA0AAAAAAAAAAAAA'
 
 // [course, minutes, soil, spin, temperature, steam, status], one per dial position
 const DIAL: [string, number, string, string, string, string, string][] = [
@@ -193,5 +196,15 @@ describe(MODEL_ID, () => {
             },
         })
         assert.equal(receive(END_UNLOCKED).last_cycle_energy, 64)
+    })
+
+    test('a paused wash can be resumed while Remote Start is on', () => {
+        const receive = setup()
+        const props = receive(PAUSED_REMOTE_START)
+        assert.equal(props.start_available, 'online')
+        assert.equal(props.pause_available, 'offline')
+        receive.thinq.resetRecorder()
+        receive.dev.setProperty('start', 'PRESS')
+        assert.equal((receive.thinq.sent[0] as { Data: string }).Data, TUB_CLEAN_START)
     })
 })

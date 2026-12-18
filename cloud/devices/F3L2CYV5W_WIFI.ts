@@ -34,6 +34,7 @@ const STATE_OFF = 0
 const STATE_INITIAL = 5
 const STATE_PAUSED = 6
 const STATE_END = 60
+const STARTABLE_STATES = new Set([STATE_INITIAL, STATE_PAUSED])
 const IDLE_STATES = new Set([STATE_OFF, STATE_INITIAL, STATE_PAUSED, STATE_END])
 
 const COURSES = Enum.of({
@@ -265,9 +266,10 @@ export default class Device extends T1Device {
     }
 
     // Starts what is set on the panel. Like the LG app, only when Remote Start has been turned on there.
+    // There is no resume command: a paused wash is resumed by starting it again.
     encodeStart() {
         const status = this.status
-        if (!status || status[0] !== STATE_INITIAL || !(status[15] & REMOTE_START_MASK)) return
+        if (!status || !STARTABLE_STATES.has(status[0]) || !(status[15] & REMOTE_START_MASK)) return
         const opCourse = OP_COURSES[status[5]]
         if (opCourse === undefined) return
 
